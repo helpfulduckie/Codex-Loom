@@ -100,6 +100,20 @@ function hashFile(absPath) {
   return 'sha256:' + crypto.createHash('sha256').update(buf).digest('hex');
 }
 
+// A recorded hash still matches when the file differs from it only in line endings.
+// git checks files out with LF on Linux and CRLF on Windows (core.autocrlf), so the
+// same commit gives different bytes on each machine; a manifest recorded on one
+// must verify on the other.
+function hashMatches(absPath, recorded) {
+  const buf = fs.readFileSync(absPath);
+  const digest = (b) => 'sha256:' + crypto.createHash('sha256').update(b).digest('hex');
+  if (digest(buf) === recorded) return true;
+  const lf = Buffer.from(buf.toString('latin1').replace(/\r\n/g, '\n'), 'latin1');
+  if (digest(lf) === recorded) return true;
+  const crlf = Buffer.from(lf.toString('latin1').replace(/\n/g, '\r\n'), 'latin1');
+  return digest(crlf) === recorded;
+}
+
 function hashTree(dir) {
   const files = listFilesRelative(dir);
   const out = {};
@@ -436,7 +450,8 @@ function checkDrift(config, diagnostics, log) {
     const liveHashes = hashTree(entry.sourcePath);
     let changedCount = 0;
     for (const rel of Object.keys(liveHashes)) {
-      if (section.files[rel] !== liveHashes[rel]) changedCount += 1;
+      if (section.files[rel] !== liveHashes[rel]
+        && !(rel in section.files && hashMatches(path.join(entry.sourcePath, rel), section.files[rel]))) changedCount += 1;
     }
     for (const rel of Object.keys(section.files)) {
       if (!(rel in liveHashes)) changedCount += 1;
@@ -467,8 +482,7 @@ function checkDrift(config, diagnostics, log) {
         );
         continue;
       }
-      const onDiskHash = hashFile(path.join(snapEntryDir, rel));
-      if (onDiskHash !== section.files[rel]) {
+      if (!hashMatches(path.join(snapEntryDir, rel), section.files[rel])) {
         diagnostics.error(
           CODES.SNAPSHOT_HASH_MISMATCH,
           `${entryLabel(entry)}: snapshot/${entry.name}/${rel} does not match its manifest `
@@ -481,5 +495,5 @@ function checkDrift(config, diagnostics, log) {
 }
 
 module.exports = {
-  syncLibrary, freezeLibraries, inspectSnapshot, checkDrift, hashTree, collectEntries, entryLabel,
+  syncLibrary, freezeLibraries, inspectSnapshot, checkDrift, hashTree, hashMatches, collectEntries, entryLabel,
 };

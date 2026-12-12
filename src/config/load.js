@@ -89,6 +89,38 @@ function normalize(p) {
   return String(p).replace(/\\/g, '/').toLowerCase();
 }
 
+// CODEX_LOOM_PATH_MAP lets a project whose compile.yaml names absolute paths on one
+// machine compile on another. Its value is one or more "from=to" pairs separated by
+// ";", for example "C:/Users/blues/Workshop=/home/helpfulduckie/Workshop". A root
+// variable or library value that starts with a "from" prefix (slashes and case
+// ignored) has that prefix replaced by "to". Unset, nothing changes.
+function parsePathMap(raw) {
+  if (!raw) return [];
+  return String(raw).split(';').map((pair) => {
+    const eq = pair.indexOf('=');
+    if (eq <= 0) return null;
+    const from = pair.slice(0, eq).trim().replace(/\\/g, '/').replace(/\/+$/, '');
+    const to = pair.slice(eq + 1).trim().replace(/\/+$/, '');
+    return from && to ? { from, to } : null;
+  }).filter(Boolean);
+}
+
+function applyPathMap(value, pairs) {
+  if (typeof value !== 'string' || pairs.length === 0) return value;
+  const slashed = value.replace(/\\/g, '/');
+  const lower = slashed.toLowerCase();
+  for (const { from, to } of pairs) {
+    const f = from.toLowerCase();
+    if (lower === f || lower.startsWith(`${f}/`)) return to + slashed.slice(from.length);
+  }
+  return value;
+}
+
+function mapPathsIn(obj, pairs) {
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj) || pairs.length === 0) return;
+  for (const key of Object.keys(obj)) obj[key] = applyPathMap(obj[key], pairs);
+}
+
 function isOutOfBase(resolvedPath, base) {
   const target = normalize(path.resolve(resolvedPath));
   const root = normalize(path.resolve(base)).replace(/\/+$/, '');
@@ -180,6 +212,10 @@ function loadCompileConfig(configPath, options = {}) {
   const libraryRaw = (input.library && typeof input.library === 'object' && !Array.isArray(input.library))
     ? input.library
     : {};
+
+  const pathMap = parsePathMap(options.pathMap !== undefined ? options.pathMap : process.env.CODEX_LOOM_PATH_MAP);
+  mapPathsIn(config.variables, pathMap);
+  mapPathsIn(libraryRaw, pathMap);
 
   const variables = Object.assign({}, config.variables || {});
   for (const name of Object.keys(libraryRaw)) {

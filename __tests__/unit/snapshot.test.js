@@ -5,7 +5,7 @@ const path = require('path');
 
 const { Diagnostics, CODES } = require('../../src/diag');
 const { loadCompileConfig } = require('../../src/config/load');
-const { syncLibrary, checkDrift } = require('../../src/snapshot');
+const { syncLibrary, checkDrift, hashMatches } = require('../../src/snapshot');
 const { listFilesRelative } = require('../../src/util');
 const { NULL_LOG } = require('../../src/log');
 const { collectingLog } = require('../helpers/log');
@@ -352,5 +352,23 @@ describe('checkDrift — the compile-time notice', () => {
     const missingDir = dirMissing.all.find((d) => d.code === CODES.SNAPSHOT_DIR_MISSING);
     expect(missingDir).toBeDefined();
     expect(missingDir.file).toBe(path.join(config._resolvedSnapshot, 'main'));
+  });
+});
+
+describe('hashMatches', () => {
+  const crypto = require('crypto');
+  const digest = (s) => 'sha256:' + crypto.createHash('sha256').update(Buffer.from(s, 'utf8')).digest('hex');
+
+  test('a file matches the hash of the same text with other line endings', () => {
+    const file = writeFile('a.yaml', 'one\ntwo\n');
+    expect(hashMatches(file, digest('one\ntwo\n'))).toBe(true);
+    expect(hashMatches(file, digest('one\r\ntwo\r\n'))).toBe(true);
+    const crlf = writeFile('b.yaml', 'one\r\ntwo\r\n');
+    expect(hashMatches(crlf, digest('one\ntwo\n'))).toBe(true);
+  });
+
+  test('a change to the text still fails', () => {
+    const file = writeFile('a.yaml', 'one\ntwo\n');
+    expect(hashMatches(file, digest('one\nthree\n'))).toBe(false);
   });
 });

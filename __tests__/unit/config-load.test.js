@@ -522,3 +522,37 @@ describe('lint: is a fully implemented key surface', () => {
     expect(bad.message).toContain('"warn"');
   });
 });
+
+describe('CODEX_LOOM_PATH_MAP', () => {
+  function loadMapped(yaml, pathMap) {
+    const cfgPath = path.join(tmpDir, 'compile.cl.yaml');
+    const structure = /^structure:/m.test(yaml) ? '' : 'structure:\n  output: ./out\n';
+    fs.writeFileSync(cfgPath, `version: 4\n${structure}${yaml}`, 'utf8');
+    const diagnostics = new Diagnostics();
+    return loadCompileConfig(cfgPath, { diagnostics, pathMap });
+  }
+
+  test('rewrites a variable that starts with a mapped prefix', () => {
+    const to = path.join(tmpDir, 'ws').replace(/\\/g, '/');
+    const config = loadMapped("variables:\n  loom: 'C:/Users/blues/Workshop/x/_CodexLoom'\n", `c:\\users\\blues\\Workshop=${to}`);
+    expect(config.variables.loom).toBe(`${to}/x/_CodexLoom`);
+    expect(config._variables.loom).toBe(`${to}/x/_CodexLoom`);
+  });
+
+  test('rewrites a library value and leaves non-matching values alone', () => {
+    const to = path.join(tmpDir, 'ws').replace(/\\/g, '/');
+    const config = loadMapped(
+      "variables:\n  other: 'D:/Elsewhere/thing'\n  near: 'C:/Users/blues/WorkshopX'\n" +
+      "structure:\n  output: ./out\n  input:\n    library:\n      canon: 'C:/Users/blues/Workshop/Canon'\n",
+      `C:/Users/blues/Workshop=${to}`,
+    );
+    expect(config._libraryRaw.canon).toBe(`${to}/Canon`);
+    expect(config.variables.other).toBe('D:/Elsewhere/thing');
+    expect(config.variables.near).toBe('C:/Users/blues/WorkshopX');
+  });
+
+  test('an empty map changes nothing', () => {
+    const config = loadMapped("variables:\n  loom: 'C:/Users/blues/Workshop/x'\n", '');
+    expect(config.variables.loom).toBe('C:/Users/blues/Workshop/x');
+  });
+});
